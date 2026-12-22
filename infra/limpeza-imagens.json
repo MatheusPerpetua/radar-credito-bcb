@@ -1,0 +1,4 @@
+[
+  {"name": "manter-recentes", "action": {"type": "Keep"}, "mostRecentVersions": {"keepCount": 2}},
+  {"name": "apagar-antigas", "action": {"type": "Delete"}, "condition": {"tagState": "any"}}
+]

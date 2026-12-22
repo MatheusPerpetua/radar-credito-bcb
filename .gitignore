@@ -8,7 +8,7 @@ __pycache__/
 # Segredos — nunca versionar
 .env
 *.json
-!dbt/**/*.json
+!infra/*.json
 
 # dbt
 dbt/target/

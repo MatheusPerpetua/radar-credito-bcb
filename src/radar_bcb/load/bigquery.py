@@ -1,14 +1,19 @@
 """Carga idempotente no BigQuery.
 
-Estratégia: as tabelas raw são particionadas por data. A cada execução, apagamos o
-intervalo de datas que está sendo recarregado e inserimos os dados novos. Assim, rodar
-o mesmo período duas vezes não duplica linhas, e reprocessar um período é seguro.
+Estratégia: os dados novos vão para uma tabela temporária e um único MERGE troca, na tabela
+raw, o intervalo de datas recarregado. Como é uma operação só, repetir um período não duplica
+linhas, uma falha no meio não deixa buraco e duas execuções simultâneas não se misturam.
+
+shortcut: se o intervalo ainda está vazio (primeira carga), dois MERGEs simultâneos não entram em
+conflito e duplicam; a carga seguinte corrige e o teste do dbt barra a publicação. Usar uma trava
+se a primeira carga passar a ser concorrente.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 import pandas as pd
 from google.cloud import bigquery
@@ -61,8 +66,10 @@ SGS_SERIES = RawTable(
 )
 
 
-def build_delete_sql(table_id: str, table: RawTable, df: pd.DataFrame) -> tuple[str, list]:
-    """Monta o DELETE do intervalo que será recarregado (com parâmetros, sem concatenar valores)."""
+def build_merge_sql(
+    table_id: str, temp_id: str, table: RawTable, df: pd.DataFrame
+) -> tuple[str, list]:
+    """Monta o MERGE que substitui o intervalo de ``df`` (valores vão como parâmetros)."""
     col = table.partition_field
     where = [f"{col} BETWEEN @data_min AND @data_max"]
     params: list = [
@@ -73,7 +80,12 @@ def build_delete_sql(table_id: str, table: RawTable, df: pd.DataFrame) -> tuple[
         valores = [int(v) for v in df[field].dropna().unique()]
         where.append(f"{field} IN UNNEST(@{field})")
         params.append(bigquery.ArrayQueryParameter(field, "INT64", valores))
-    return f"DELETE FROM `{table_id}` WHERE " + " AND ".join(where), params
+    sql = (
+        f"MERGE `{table_id}` USING `{temp_id}` ON FALSE "
+        "WHEN NOT MATCHED BY TARGET THEN INSERT ROW "
+        f"WHEN NOT MATCHED BY SOURCE AND {' AND '.join(where)} THEN DELETE"
+    )
+    return sql, params
 
 
 class BigQueryLoader:
@@ -99,22 +111,22 @@ class BigQueryLoader:
         self.client.create_table(bq_table, exists_ok=True)
 
     def replace_range(self, table: RawTable, df: pd.DataFrame) -> int:
-        """Apaga o intervalo de datas de ``df``, insere ``df`` e retorna as linhas gravadas."""
+        """Substitui o intervalo de datas de ``df`` e retorna as linhas gravadas."""
         if df.empty:
             return 0
         self.ensure_table(table)
         table_id = self._table_id(table)
+        agora = datetime.now(UTC)
+        df = df.assign(ingested_at=agora)
 
-        df = df.copy()
-        df["ingested_at"] = datetime.now(UTC)
-
-        sql, params = build_delete_sql(table_id, table, df)
-        job_config = bigquery.QueryJobConfig(query_parameters=params)
-        self.client.query(sql, job_config=job_config).result()
-
-        load_config = bigquery.LoadJobConfig(
-            schema=list(table.schema),
-            write_disposition=bigquery.WriteDisposition.WRITE_APPEND,
-        )
-        self.client.load_table_from_dataframe(df, table_id, job_config=load_config).result()
+        temp = bigquery.Table(f"{table_id}_carga_{uuid4().hex[:8]}", schema=list(table.schema))
+        temp.expires = agora + timedelta(hours=1)  # some sozinha se o processo morrer no meio
+        self.client.create_table(temp)
+        try:
+            self.client.load_table_from_dataframe(df, temp).result()
+            sql, params = build_merge_sql(table_id, str(temp.reference), table, df)
+            job_config = bigquery.QueryJobConfig(query_parameters=params)
+            self.client.query(sql, job_config=job_config).result()
+        finally:
+            self.client.delete_table(temp, not_found_ok=True)
         return len(df)

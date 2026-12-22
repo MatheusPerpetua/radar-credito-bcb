@@ -54,7 +54,11 @@ def fetch_serie(
         if resp.status_code == 404:
             continue
         resp.raise_for_status()
-        registros.extend(resp.json())
+        # Em instabilidades, o SGS responde 200 com uma página HTML no lugar dos dados.
+        try:
+            registros.extend(resp.json())
+        except ValueError as erro:
+            raise RuntimeError(f"SGS {codigo} não devolveu JSON: {resp.text[:200]!r}") from erro
     return normalize(codigo, registros)
 
 

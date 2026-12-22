@@ -10,8 +10,8 @@ instituição e modalidade e os indicadores macro (Selic e IPCA), orquestra a in
 
 ![CI](https://github.com/MatheusPerpetua/radar-credito-bcb/actions/workflows/ci.yml/badge.svg)
 
-> **Status:** pipeline e dashboard no ar. A atualização ainda é disparada à mão; o próximo passo
-> é o deploy no Cloud Run com agendamento diário (veja o [roadmap](#roadmap)).
+> **Status:** no ar. O pipeline roda todo dia às 7h no Cloud Run e atualiza o dashboard
+> (próximos passos no [roadmap](#roadmap)).
 
 ## Arquitetura
 
@@ -31,6 +31,7 @@ flowchart LR
 | Carga | Tabelas particionadas por mês e clusterizadas; recarga por intervalo de datas | [`src/radar_bcb/load`](src/radar_bcb/load) |
 | Orquestração | Flows e tasks Prefect com retries escalonados e agendamento diário | [`flows/pipeline.py`](flows/pipeline.py) |
 | Transformação | Staging → marts, 18 testes de dados, freshness da fonte | [`dbt/`](dbt) |
+| Infraestrutura | Cloud Run Job com conta de serviço própria (sem chave), Cloud Scheduler e bucket público do dashboard | [`infra/deploy.sh`](infra/deploy.sh) |
 | Qualidade | Ruff, pytest e `dbt parse` em todo push/PR | [`.github/workflows`](.github/workflows) |
 
 ## Os dados
@@ -64,9 +65,11 @@ Para incluir uma série, basta adicioná-la ao dicionário `SERIES` em
 
 ## Decisões técnicas
 
-- **Carga idempotente.** Cada execução apaga o intervalo de datas que vai recarregar e insere
-  os dados novos. Rodar o mesmo período duas vezes não duplica nada, e reprocessar é seguro.
-  O DELETE usa parâmetros de query, nunca valores concatenados.
+- **Carga idempotente e atômica.** Os dados novos vão para uma tabela temporária e um único
+  `MERGE` troca o intervalo recarregado. Repetir um período não duplica nada, uma falha no meio
+  não deixa buraco e duas execuções simultâneas não se misturam. A primeira versão usava
+  `DELETE` seguido de `INSERT`: duas execuções ao mesmo tempo duplicaram linhas, e o teste de
+  unicidade do dbt barrou a publicação.
 - **Janela de reprocessamento.** O flow recarrega os últimos 45 dias a cada execução. O BCB publica
   as taxas com cerca de 3 semanas de atraso, então uma janela curta viria quase vazia.
 - **Particionamento mensal + clustering** por segmento/modalidade: as consultas do dashboard
@@ -102,6 +105,16 @@ pytest                                # testes
 
 Para rodar só o dbt: `cd dbt && dbt build --profiles-dir .`
 
+### Deploy no Google Cloud
+
+```bash
+gcloud auth login
+GCP_PROJECT=seu-projeto bash infra/deploy.sh
+```
+
+O script cria a conta de serviço, o bucket, a imagem, o Cloud Run Job e o agendamento diário.
+Pode ser executado de novo para publicar uma versão nova.
+
 ## Estrutura
 
 ```
@@ -114,6 +127,7 @@ radar-credito-bcb/
 ├── dbt/               # staging, marts, testes e macros
 ├── scripts/           # exportação dos marts para o dashboard
 ├── tests/             # pytest (sem acesso à rede nem ao GCP)
+├── infra/             # deploy no Google Cloud
 ├── Dockerfile         # imagem para Cloud Run Job
 └── .github/workflows/ # CI
 ```
@@ -125,7 +139,7 @@ radar-credito-bcb/
 - [x] Flows Prefect com retries e agendamento
 - [x] Modelos dbt com testes e freshness
 - [x] CI: lint, testes e `dbt parse`
-- [ ] Deploy como Cloud Run Job + Cloud Scheduler, com conta de serviço dedicada
+- [x] Deploy como Cloud Run Job + Cloud Scheduler, com conta de serviço dedicada
 - [ ] Alertas de falha (Prefect Automations)
 - [x] [Dashboard público](https://perpetuatech.com.br/radar-credito-bcb/index.html) com ranking de taxas e comparação com a Selic
 - [ ] Mais séries: inadimplência e saldo da carteira de crédito

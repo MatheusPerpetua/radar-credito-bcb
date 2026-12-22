@@ -10,15 +10,18 @@ Uso:
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 from datetime import date, timedelta
 from pathlib import Path
 
+from google.cloud import storage
 from prefect import flow, get_run_logger, task
 
 from radar_bcb.config import Settings
 from radar_bcb.extract import olinda, sgs
 from radar_bcb.load.bigquery import SGS_SERIES, TAXAS_JUROS, BigQueryLoader
+from scripts.exportar_site import gerar_json
 
 DBT_DIR = Path(__file__).resolve().parent.parent / "dbt"
 RETRY_DELAYS = [30, 120, 600]
@@ -59,6 +62,15 @@ def rodar_dbt() -> None:
         raise RuntimeError(f"dbt build falhou:\n{resultado.stderr or resultado.stdout}")
 
 
+@task(retries=2, retry_delay_seconds=[60, 300], log_prints=True)
+def publicar_dashboard(bucket: str) -> None:
+    settings = Settings.from_env()
+    blob = storage.Client(project=settings.gcp_project).bucket(bucket).blob("dados.json")
+    blob.cache_control = "public, max-age=3600"
+    blob.upload_from_string(gerar_json(settings), content_type="application/json; charset=utf-8")
+    print(f"Dashboard publicado em gs://{bucket}/dados.json")
+
+
 @flow(name="ingestao-taxas-juros")
 def ingestao_taxas_juros(dias: int = DIAS_TAXAS) -> int:
     inicio = date.today() - timedelta(days=dias)
@@ -85,6 +97,8 @@ def pipeline(dias_taxas: int = DIAS_TAXAS, dias_sgs: int = 400, com_dbt: bool = 
     logger.info("Carga concluída: %s linhas de taxas, %s de séries SGS", linhas_taxas, linhas_sgs)
     if com_dbt:
         rodar_dbt()
+        if bucket := os.getenv("DASHBOARD_BUCKET"):
+            publicar_dashboard(bucket)
 
 
 def main() -> None:

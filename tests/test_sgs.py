@@ -1,5 +1,7 @@
 from datetime import date
 
+import pytest
+
 from radar_bcb.extract import sgs
 
 
@@ -62,3 +64,15 @@ def test_janela_sem_dados_404_e_ignorada(monkeypatch):
 
     assert len(df) == 1
     assert df.iloc[0]["nome_serie"] == "selic_meta"
+
+
+def test_resposta_que_nao_e_json_vira_erro_legivel():
+    class RespostaHtml(FakeResponse):
+        text = "<html>Requisição inválida</html>"
+
+        def json(self):
+            raise ValueError("Expecting value")
+
+    session = FakeSession([RespostaHtml(200)])
+    with pytest.raises(RuntimeError, match="SGS 432 não devolveu JSON.*Requisição inválida"):
+        sgs.fetch_serie(432, date(2026, 11, 1), date(2026, 11, 27), session=session)

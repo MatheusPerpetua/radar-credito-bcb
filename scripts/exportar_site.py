@@ -67,8 +67,7 @@ def montar(taxas, indicadores, periodo_fim: str) -> dict:
     }
 
 
-def main() -> None:
-    settings = Settings.from_env()
+def gerar_json(settings: Settings) -> str:
     marts = f"{settings.gcp_project}.{os.getenv('DBT_DATASET', 'radar_dev')}_marts"
     client = bigquery.Client(project=settings.gcp_project, location=settings.bq_location)
 
@@ -77,12 +76,8 @@ def main() -> None:
 
     fim = consultar("select max(fim_periodo) as fim from `{marts}.fct_taxas_juros`")
     dados = montar(consultar(SQL_TAXAS), consultar(SQL_INDICADORES), str(fim["fim"][0]))
-    destino = Path(sys.argv[1])
-    destino.write_text(
-        json.dumps(dados, ensure_ascii=False, separators=(",", ":")), encoding="utf-8"
-    )
-    print(f"{destino}: {len(dados['modalidades'])} modalidades, {len(dados['datas'])} datas")
+    return json.dumps(dados, ensure_ascii=False, separators=(",", ":"))
 
 
 if __name__ == "__main__":
-    main()
+    Path(sys.argv[1]).write_text(gerar_json(Settings.from_env()), encoding="utf-8")
