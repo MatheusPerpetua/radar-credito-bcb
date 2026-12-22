@@ -4,13 +4,14 @@
 
 Pipeline de dados abertos do Banco Central do Brasil: extrai as taxas de juros praticadas por
 instituição e modalidade e os indicadores macro (Selic e IPCA), orquestra a ingestão com
-**Prefect**, carrega no **BigQuery**, modela com **dbt** e entrega tabelas prontas para um
-dashboard.
+**Prefect**, carrega no **BigQuery**, modela com **dbt** e publica um dashboard.
+
+**[Ver o dashboard](https://perpetuatech.com.br/radar-credito-bcb/index.html)**
 
 ![CI](https://github.com/MatheusPerpetua/radar-credito-bcb/actions/workflows/ci.yml/badge.svg)
 
-> 🚧 **Status:** MVP em construção. Extração, carga, modelos dbt, testes e CI prontos.
-> Próximos passos: deploy no Cloud Run e dashboard público (veja o [roadmap](#roadmap)).
+> **Status:** pipeline e dashboard no ar. A atualização ainda é disparada à mão; o próximo passo
+> é o deploy no Cloud Run com agendamento diário (veja o [roadmap](#roadmap)).
 
 ## Arquitetura
 
@@ -21,7 +22,7 @@ flowchart LR
     P[Prefect flows<br/>retries + agendamento] -->|carga idempotente| R[(BigQuery<br/>raw_bcb)]
     R --> S[dbt staging]
     S --> M[dbt marts]
-    M --> D[Dashboard<br/>Looker Studio / Metabase]
+    M -->|JSON estático| D[Dashboard<br/>perpetuatech.com.br]
 ```
 
 | Camada | O que faz | Onde |
@@ -95,6 +96,7 @@ gcloud auth application-default login
 python -m flows.pipeline              # extrai, carrega e roda o dbt build uma vez
 python -m flows.pipeline --dias 90    # reprocessa 90 dias de taxas
 python -m flows.pipeline --serve      # agenda diariamente (7h, horário de Brasília)
+python scripts/exportar_site.py dados.json   # gera o arquivo lido pelo dashboard
 pytest                                # testes
 ```
 
@@ -110,6 +112,7 @@ radar-credito-bcb/
 │   └── config.py
 ├── flows/pipeline.py  # flows Prefect
 ├── dbt/               # staging, marts, testes e macros
+├── scripts/           # exportação dos marts para o dashboard
 ├── tests/             # pytest (sem acesso à rede nem ao GCP)
 ├── Dockerfile         # imagem para Cloud Run Job
 └── .github/workflows/ # CI
@@ -124,7 +127,7 @@ radar-credito-bcb/
 - [x] CI: lint, testes e `dbt parse`
 - [ ] Deploy como Cloud Run Job + Cloud Scheduler, com conta de serviço dedicada
 - [ ] Alertas de falha (Prefect Automations)
-- [ ] Dashboard público com ranking de taxas e spread vs. Selic
+- [x] [Dashboard público](https://perpetuatech.com.br/radar-credito-bcb/index.html) com ranking de taxas e comparação com a Selic
 - [ ] Mais séries: inadimplência e saldo da carteira de crédito
 - [ ] Agente de IA que responde perguntas sobre os marts
 
