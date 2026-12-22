@@ -5,6 +5,7 @@ set -euo pipefail
 
 : "${GCP_PROJECT:?Defina GCP_PROJECT}"
 REGIAO=southamerica-east1
+REGIAO_BUCKET=us-east1 # a faixa gratuita do Cloud Storage não vale em São Paulo
 JOB=radar-credito
 BUCKET="${GCP_PROJECT}-dashboard"
 CONTA="${JOB}@${GCP_PROJECT}.iam.gserviceaccount.com"
@@ -26,14 +27,14 @@ done
 
 # Bucket público só de leitura: guarda apenas o JSON do dashboard, feito de dados abertos.
 gcloud storage buckets describe "gs://$BUCKET" >/dev/null 2>&1 ||
-  gcloud storage buckets create "gs://$BUCKET" --location="$REGIAO" --uniform-bucket-level-access
+  gcloud storage buckets create "gs://$BUCKET" --location="$REGIAO_BUCKET" --uniform-bucket-level-access
 gcloud storage buckets update "gs://$BUCKET" --cors-file=infra/cors.yaml
 gcloud storage buckets add-iam-policy-binding "gs://$BUCKET" --member=allUsers \
   --role=roles/storage.objectViewer >/dev/null
 gcloud storage buckets add-iam-policy-binding "gs://$BUCKET" --member="serviceAccount:$CONTA" \
   --role=roles/storage.objectUser >/dev/null
 
-# Imagem: mantém só as 2 versões mais recentes para não acumular armazenamento.
+# Imagem: mantém só a versão mais recente, porque duas passam dos 0,5 GiB gratuitos.
 gcloud artifacts repositories describe "$JOB" --location="$REGIAO" >/dev/null 2>&1 ||
   gcloud artifacts repositories create "$JOB" --location="$REGIAO" --repository-format=docker
 gcloud artifacts repositories set-cleanup-policies "$JOB" --location="$REGIAO" \

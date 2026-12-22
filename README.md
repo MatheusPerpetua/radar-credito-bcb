@@ -78,7 +78,9 @@ Para incluir uma série, basta adicioná-la ao dicionário `SERIES` em
   é única — e é testada no dbt na própria fonte.
 - **Detalhe da API Olinda:** ela rejeita espaços codificados como `+` no `$filter`; o cliente
   monta a URL com `%20` (há um teste para isso).
-- **Custo.** O volume (~200 mil linhas/ano) cabe com folga na camada gratuita do BigQuery.
+- **Custo.** O projeto foi desenhado para ficar na faixa gratuita do Google Cloud: guarda uma única
+  imagem (menos de 0,5 GiB), o bucket fica em `us-east1`, onde há armazenamento gratuito, e cada
+  execução leva cerca de 2 minutos. Um orçamento avisa por e-mail se algo for cobrado.
 
 ## Como rodar
 
@@ -140,7 +142,7 @@ radar-credito-bcb/
 - [x] Modelos dbt com testes e freshness
 - [x] CI: lint, testes e `dbt parse`
 - [x] Deploy como Cloud Run Job + Cloud Scheduler, com conta de serviço dedicada
-- [ ] Alertas de falha (Prefect Automations)
+- [x] Alerta de falha: [verificação diária](.github/workflows/vigia.yml) da data dos dados publicados
 - [x] [Dashboard público](https://perpetuatech.com.br/radar-credito-bcb/index.html) com ranking de taxas e comparação com a Selic
 - [ ] Mais séries: inadimplência e saldo da carteira de crédito
 - [ ] Agente de IA que responde perguntas sobre os marts

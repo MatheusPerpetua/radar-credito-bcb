@@ -1,0 +1,31 @@
+name: Vigia do pipeline
+
+# Falha (e o GitHub avisa por e-mail) se o dashboard não foi atualizado nas últimas 26 horas.
+on:
+  schedule:
+    - cron: "30 11 * * *" # 8h30 em Brasília, depois da execução das 7h
+  workflow_dispatch:
+    inputs:
+      horas:
+        description: Idade máxima dos dados, em horas
+        default: "26"
+
+permissions: {}
+
+jobs:
+  dados-atualizados:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Conferir a data do arquivo publicado
+        env:
+          HORAS: ${{ inputs.horas || '26' }}
+          URL: https://storage.googleapis.com/radar-credito-bcb-dashboard/dados.json
+        run: |
+          modificado=$(curl -fsSI --retry 3 "$URL" | tr -d '\r' | sed -n 's/^last-modified: //Ip')
+          idade=$(( ($(date +%s) - $(date -d "$modificado" +%s)) / 3600 ))
+          echo "Última atualização: $modificado (há ${idade}h)"
+          if [ "$idade" -ge "$HORAS" ]; then
+            echo "::error::Dados com ${idade}h. Veja os logs do job radar-credito no Cloud Run."
+            exit 1
+          fi
