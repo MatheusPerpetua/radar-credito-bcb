@@ -22,6 +22,8 @@ from radar_bcb.load.bigquery import SGS_SERIES, TAXAS_JUROS, BigQueryLoader
 
 DBT_DIR = Path(__file__).resolve().parent.parent / "dbt"
 RETRY_DELAYS = [30, 120, 600]
+# O BCB publica as taxas com cerca de 3 semanas de atraso: uma janela menor viria quase vazia.
+DIAS_TAXAS = 45
 
 
 @task(retries=3, retry_delay_seconds=RETRY_DELAYS, log_prints=True)
@@ -45,20 +47,20 @@ def carregar(tabela, df) -> int:
 
 
 @task(log_prints=True)
-def rodar_dbt(comando: str = "build") -> None:
+def rodar_dbt() -> None:
     resultado = subprocess.run(
-        ["dbt", comando, "--project-dir", str(DBT_DIR), "--profiles-dir", str(DBT_DIR)],
+        ["dbt", "build", "--project-dir", str(DBT_DIR), "--profiles-dir", str(DBT_DIR)],
         capture_output=True,
         text=True,
         check=False,
     )
     print(resultado.stdout)
     if resultado.returncode != 0:
-        raise RuntimeError(f"dbt {comando} falhou:\n{resultado.stderr or resultado.stdout}")
+        raise RuntimeError(f"dbt build falhou:\n{resultado.stderr or resultado.stdout}")
 
 
 @flow(name="ingestao-taxas-juros")
-def ingestao_taxas_juros(dias: int = 21) -> int:
+def ingestao_taxas_juros(dias: int = DIAS_TAXAS) -> int:
     inicio = date.today() - timedelta(days=dias)
     df = extrair_taxas_juros(inicio)
     return carregar(TAXAS_JUROS, df)
@@ -76,14 +78,13 @@ def ingestao_sgs(dias: int = 400) -> int:
 
 
 @flow(name="radar-credito-bcb")
-def pipeline(dias_taxas: int = 21, dias_sgs: int = 400, com_dbt: bool = True) -> None:
+def pipeline(dias_taxas: int = DIAS_TAXAS, dias_sgs: int = 400, com_dbt: bool = True) -> None:
     logger = get_run_logger()
     linhas_taxas = ingestao_taxas_juros(dias_taxas)
     linhas_sgs = ingestao_sgs(dias_sgs)
     logger.info("Carga concluída: %s linhas de taxas, %s de séries SGS", linhas_taxas, linhas_sgs)
     if com_dbt:
-        rodar_dbt("deps")
-        rodar_dbt("build")
+        rodar_dbt()
 
 
 def main() -> None:
@@ -91,7 +92,7 @@ def main() -> None:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("--serve", action="store_true", help="agenda o flow (cron diário)")
-    parser.add_argument("--dias", type=int, default=21, help="janela de taxas de juros")
+    parser.add_argument("--dias", type=int, default=DIAS_TAXAS, help="janela de taxas de juros")
     parser.add_argument("--sem-dbt", action="store_true", help="não roda o dbt ao final")
     args = parser.parse_args()
 

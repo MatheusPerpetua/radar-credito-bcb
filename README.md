@@ -66,8 +66,8 @@ Para incluir uma série, basta adicioná-la ao dicionário `SERIES` em
 - **Carga idempotente.** Cada execução apaga o intervalo de datas que vai recarregar e insere
   os dados novos. Rodar o mesmo período duas vezes não duplica nada, e reprocessar é seguro.
   O DELETE usa parâmetros de query, nunca valores concatenados.
-- **Janela de reprocessamento.** O flow recarrega as últimas 3 semanas a cada dia, porque o BCB
-  pode revisar períodos recentes.
+- **Janela de reprocessamento.** O flow recarrega os últimos 45 dias a cada execução. O BCB publica
+  as taxas com cerca de 3 semanas de atraso, então uma janela curta viria quase vazia.
 - **Particionamento mensal + clustering** por segmento/modalidade: as consultas do dashboard
   filtram por período e modalidade, então leem só o necessário.
 - **Grão validado com dados reais.** A combinação `inicio_periodo + segmento + modalidade + cnpj8`
@@ -85,6 +85,7 @@ git clone https://github.com/MatheusPerpetua/radar-credito-bcb.git
 cd radar-credito-bcb
 python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -e ".[dev,dbt]"
+dbt deps --project-dir dbt --profiles-dir dbt   # baixa o dbt_utils (uma vez)
 
 cp .env.example .env          # preencha GCP_PROJECT
 gcloud auth application-default login
@@ -97,7 +98,7 @@ python -m flows.pipeline --serve      # agenda diariamente (7h, horário de Bras
 pytest                                # testes
 ```
 
-Para rodar só o dbt: `cd dbt && dbt deps && dbt build --profiles-dir .`
+Para rodar só o dbt: `cd dbt && dbt build --profiles-dir .`
 
 ## Estrutura
 
