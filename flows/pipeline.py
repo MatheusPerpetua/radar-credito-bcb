@@ -36,7 +36,8 @@ def extrair_taxas_juros(inicio: date):
     return df
 
 
-@task(retries=3, retry_delay_seconds=RETRY_DELAYS, log_prints=True)
+# O SGS às vezes responde vazio por vários minutos: insiste a cada minuto.
+@task(retries=12, retry_delay_seconds=60, log_prints=True)
 def extrair_serie_sgs(codigo: int, inicio: date, fim: date):
     df = sgs.fetch_serie(codigo, inicio, fim)
     print(f"SGS {codigo} ({sgs.SERIES.get(codigo)}): {len(df)} linhas")

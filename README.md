@@ -80,7 +80,8 @@ Para incluir uma série, basta adicioná-la ao dicionário `SERIES` em
   monta a URL com `%20` (há um teste para isso).
 - **Custo.** O projeto foi desenhado para ficar na faixa gratuita do Google Cloud: guarda uma única
   imagem (menos de 0,5 GiB), o bucket fica em `us-east1`, onde há armazenamento gratuito, e cada
-  execução leva cerca de 2 minutos. Um orçamento avisa por e-mail se algo for cobrado.
+  execução leva cerca de 2 minutos. Se o orçamento informar qualquer cobrança, uma trava
+  ([`infra/trava.sh`](infra/trava.sh)) desliga o faturamento do projeto.
 
 ## Como rodar
 
@@ -116,6 +117,9 @@ GCP_PROJECT=seu-projeto bash infra/deploy.sh
 
 O script cria a conta de serviço, o bucket, a imagem, o Cloud Run Job e o agendamento diário.
 Pode ser executado de novo para publicar uma versão nova.
+
+A trava de gastos é opcional: crie um orçamento e rode `infra/trava.sh`. Ela para tudo no projeto
+quando há cobrança, e o Google pode apagar recursos depois disso.
 
 ## Estrutura
 

@@ -1,0 +1,23 @@
+# Desliga o faturamento do projeto quando o orçamento informa qualquer cobrança.
+# O orçamento publica o gasto do mês no Pub/Sub várias vezes por dia, mesmo sem cobrança.
+main:
+  params: [evento]
+  steps:
+    - ler:
+        assign:
+          - projeto: ${sys.get_env("PROJETO")}
+          - aviso: ${json.decode(base64.decode(evento.data.message.data))}
+          - custo: ${double(aviso.costAmount)}
+    - decidir:
+        switch:
+          - condition: ${custo < 0.01} # menos de um centavo não chega à fatura
+            return: ${"sem cobrança " + string(custo)}
+    - desligar:
+        call: http.put
+        args:
+          url: ${"https://cloudbilling.googleapis.com/v1/projects/" + projeto + "/billingInfo"}
+          auth: { type: OAuth2 }
+          body: { billingAccountName: "" }
+        result: resposta
+    - fim:
+        return: ${"faturamento desligado em " + projeto + ", gasto " + string(custo)}

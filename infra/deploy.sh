@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Publica o pipeline como Cloud Run Job com agendamento diário. Pode rodar de novo sem duplicar nada.
-# Uso: GCP_PROJECT=seu-projeto bash infra/deploy.sh   (na raiz do repositório)
+# Uso: GCP_PROJECT=seu-projeto bash infra/deploy.sh   (na raiz do repositório, com o ambiente Python ativo)
 set -euo pipefail
 
 : "${GCP_PROJECT:?Defina GCP_PROJECT}"
@@ -44,6 +44,14 @@ gcloud builds submit --tag "$IMAGEM" .
 gcloud run jobs deploy "$JOB" --image="$IMAGEM" --region="$REGIAO" --service-account="$CONTA" \
   --cpu=1 --memory=2Gi --task-timeout=30m --max-retries=1 \
   --set-env-vars="GCP_PROJECT=$GCP_PROJECT,DBT_DATASET=radar,DASHBOARD_BUCKET=$BUCKET"
+
+# Apaga já as versões anteriores; a regra de limpeza do repositório só roda uma vez por dia.
+gcloud artifacts docker images list "$IMAGEM" --include-tags --filter="-tags:latest" \
+  --format="value(version)" | tr -d '\r' | while read -r versao; do
+  gcloud artifacts docker images delete "$IMAGEM@$versao" --quiet </dev/null
+done
+TOKEN="$(gcloud auth print-access-token)" python infra/limpar_imagens.py \
+  "$GCP_PROJECT" "$REGIAO" "$JOB" pipeline
 
 # Agendamento: 7h de Brasília, todo dia.
 gcloud run jobs add-iam-policy-binding "$JOB" --region="$REGIAO" \
